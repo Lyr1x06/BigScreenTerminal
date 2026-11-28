@@ -53,7 +53,7 @@ def set_window_rounding(hwnd, rounded):
     create_region.argtypes = [ctypes.c_int] * 6
     create_region.restype = wintypes.HANDLE
     region = create_region(0, 0, rect.right - rect.left,
-                           rect.bottom - rect.top, 20, 20)
+                           rect.bottom - rect.top, 24, 24)
     if not region:
         return False
     if set_region(hwnd, region, True):

@@ -11,13 +11,13 @@ import uuid
 import winreg
 from ctypes import wintypes
 
-from PySide6.QtCore import Qt, QTime, QTimer, Signal, QPoint, QRect
-from PySide6.QtGui import QAction, QColor, QPainter
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTime, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
-    QApplication, QAbstractSpinBox, QComboBox, QFrame, QHBoxLayout, QLabel,
-    QDoubleSpinBox, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
-    QScrollArea, QSystemTrayIcon, QTimeEdit, QToolButton, QVBoxLayout, QWidget,
-    QCheckBox,
+    QApplication, QAbstractSpinBox, QCheckBox, QComboBox, QDoubleSpinBox,
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
+    QPushButton, QScrollArea, QSystemTrayIcon, QTimeEdit, QToolButton,
+    QVBoxLayout, QWidget,
 )
 
 from blackout import BlackoutController
@@ -25,101 +25,27 @@ from make_icon import render_icon_pixmap
 from power import shutdown
 from schedule import ALL_DAYS, due_occurrence, next_occurrence, normalize_rule
 from settings import Settings
-from startup import StartupManager, StartupEntry
+from startup import StartupEntry, StartupManager
 from startup_dialog import StartupDialog
 from taskbar import CHECK_INTERVAL_MS, TaskbarAutoHideGuard
+from ui_widgets import (
+    AmbientRootWidget, BrandMark, GlassPanel, ModernCheckBox, ModernComboBox,
+    ModernDoubleSpinBox, StatusDot, THEME_QSS, Toggle, WindowControlButton,
+    make_vector_icon,
+)
 from weather import WeatherWorker
 from weather_dialog import WeatherDialog
 from window_effects import disable_native_border, set_window_rounding
 
 
 APP_NAME = "大屏控制终端"
-VERSION = "2.0.11"
+VERSION = "2.1.1"
 STARTUP_REG_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_REG_VALUE = "BigScreenTerminal"
 WEEKDAYS = ("一", "二", "三", "四", "五", "六", "日")
 ACTION_LABELS = {"blackout": "关屏", "shutdown": "关机"}
 
-
-QSS = """
-* { font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
-    font-size: 13px; color: #f4f9ff; }
-QMainWindow { background: transparent; }
-QWidget#root { background: #173b60; border: 0;
-    border-radius: 10px; }
-QWidget#root[maximized="true"] { border-radius: 0; }
-QWidget#titleBar { background: #204e79; border-top-left-radius: 10px;
-    border-top-right-radius: 10px; }
-QWidget#titleBar[maximized="true"] { border-top-left-radius: 0;
-    border-top-right-radius: 0; }
-QLabel#appTitle { font-size: 18px; font-weight: 700; color: #ffffff; }
-QLabel#appAuthor { font-size: 11px; color: #c2ddf7; }
-QLabel#appSub, QLabel#field { color: #c4dbef; font-size: 12px; }
-QLabel#clock { font-size: 25px; font-weight: 600; font-family: Consolas, monospace; }
-QLabel#cardTitle { font-size: 15px; font-weight: 600; }
-QLabel#statusOk { color: #8de5ff; }
-QLabel#statusErr { color: #ff9292; }
-QFrame#panel { background: #214b75;
-    border: 1px solid #4275a2; border-radius: 7px; }
-QFrame#scheduleRow { background: #2b5985;
-    border: 1px solid #5681aa; border-radius: 6px; }
-QFrame#scheduleRow[dimmed="true"] QLabel { color: #95b2ce; }
-QPushButton, QTimeEdit, QComboBox, QLineEdit, QDoubleSpinBox {
-    background: #32628d; border: 1px solid #6593bc;
-    border-radius: 6px; padding: 6px 10px; }
-QPushButton:hover, QTimeEdit:hover, QComboBox:hover, QLineEdit:hover, QDoubleSpinBox:hover {
-    background: #3c78ac; border-color: #92c7ed; }
-QPushButton:pressed { background: #24557f; }
-QPushButton#primary { background: #73c5ff; color: #103754;
-    border: 0; font-weight: 700; padding: 10px; }
-QPushButton#primary:hover { background: #9adaff; }
-QPushButton#danger { background: #613f59;
-    color: #ffd7d2; border-color: #ba7586; }
-QPushButton#danger:hover { background: #80506a; }
-QPushButton#dayChip { min-width: 25px; max-width: 25px;
-    min-height: 23px; max-height: 23px; padding: 0; }
-QPushButton#dayChip:checked { background: #73c5ff; color: #103754; border: 0; }
-QToolButton#windowButton { border: 0; background: transparent;
-    border-radius: 4px; min-width: 32px; min-height: 27px; font-size: 18px; }
-QToolButton#windowButton:hover { background: #3b6892; }
-QToolButton#closeButton { border: 0; background: transparent;
-    border-radius: 4px; min-width: 32px; min-height: 27px; font-size: 18px; }
-QToolButton#closeButton:hover { background: #cf5c57; }
-QToolButton#removeButton { border: 0; background: transparent;
-    min-width: 25px; font-size: 17px; color: #c0d6ea; }
-QToolButton#removeButton:hover { color: #ffada8; }
-QComboBox::drop-down { border: 0; width: 24px; }
-QComboBox QAbstractItemView { background: #1c4269; selection-background-color: #3985c0; }
-QTimeEdit::up-button, QTimeEdit::down-button { width: 0; border: 0; }
-QScrollArea { border: 0; background: transparent; }
-QScrollArea > QWidget > QWidget { background: transparent; }
-QScrollBar:vertical { width: 7px; background: transparent; }
-QScrollBar::handle:vertical { background: #5e91bc; border-radius: 3px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QToolTip { background: #1c4269; color: #f5faff; border: 1px solid #77aede; }
-"""
-
-
-class Toggle(QCheckBox):
-    """Compact switch with a full-size click target."""
-
-    def __init__(self, parent=None, checked=False):
-        super().__init__(parent)
-        self.setFixedSize(42, 24)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setChecked(checked)
-
-    def hitButton(self, pos):
-        return self.rect().contains(pos)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#73c5ff") if self.isChecked() else QColor("#7895b2"))
-        painter.drawRoundedRect(0, 0, 42, 24, 12, 12)
-        painter.setBrush(QColor("white"))
-        painter.drawEllipse(22 if self.isChecked() else 3, 3, 18, 18)
+QSS = THEME_QSS
 
 
 class ScheduleRow(QFrame):
@@ -131,8 +57,8 @@ class ScheduleRow(QFrame):
         self.rule = rule
         self.setObjectName("scheduleRow")
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(11, 9, 9, 9)
-        outer.setSpacing(8)
+        outer.setContentsMargins(16, 11, 12, 11)
+        outer.setSpacing(9)
         top = QHBoxLayout()
         top.setSpacing(8)
 
@@ -141,31 +67,40 @@ class ScheduleRow(QFrame):
         self.time_edit.setButtonSymbols(QAbstractSpinBox.NoButtons)
         hour, minute = map(int, rule["time"].split(":"))
         self.time_edit.setTime(QTime(hour, minute))
-        self.time_edit.setFixedWidth(82)
+        self.time_edit.setFixedWidth(78)
+        self.time_edit.setAlignment(Qt.AlignCenter)
         top.addWidget(self.time_edit)
 
-        self.action_combo = QComboBox()
+        self.action_combo = ModernComboBox()
         for value, label in ACTION_LABELS.items():
             self.action_combo.addItem(label, value)
         self.action_combo.setCurrentIndex(self.action_combo.findData(rule["action"]))
-        self.action_combo.setFixedWidth(105)
+        self.action_combo.setFixedWidth(104)
         top.addWidget(self.action_combo)
         top.addStretch()
-        top.addWidget(QLabel("启用"))
+
+        enable_label = QLabel("启用")
+        enable_label.setObjectName("field")
+        top.addWidget(enable_label)
         self.enabled_toggle = Toggle(checked=rule["enabled"])
         self.enabled_toggle.setAccessibleName("启用定时规则")
         top.addWidget(self.enabled_toggle)
+
         remove = QToolButton()
         remove.setObjectName("removeButton")
-        remove.setText("×")
+        remove.setIcon(make_vector_icon("remove", "#8b9eb8", 13))
+        remove.setIconSize(QSize(13, 13))
         remove.setToolTip("删除规则")
+        remove.setCursor(Qt.PointingHandCursor)
         remove.clicked.connect(lambda: self.removed.emit(self))
         top.addWidget(remove)
         outer.addLayout(top)
 
         days_row = QHBoxLayout()
         days_row.setSpacing(5)
-        days_row.addWidget(QLabel("星期"))
+        days_label = QLabel("星期")
+        days_label.setObjectName("field")
+        days_row.addWidget(days_label)
         self.day_buttons = []
         for index, label in enumerate(WEEKDAYS):
             button = QPushButton(label)
@@ -173,13 +108,14 @@ class ScheduleRow(QFrame):
             button.setCheckable(True)
             button.setChecked(index in rule["days"])
             button.setAccessibleName(f"星期{label}")
+            button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(self._on_day_changed)
             self.day_buttons.append(button)
             days_row.addWidget(button)
         days_row.addStretch()
         outer.addLayout(days_row)
 
-        self.once_checkbox = QCheckBox("仅执行一次")
+        self.once_checkbox = ModernCheckBox("仅执行一次")
         self.once_checkbox.setChecked(rule.get("once", False))
         self.once_checkbox.setToolTip("在下一次符合时间和星期的时刻执行，触发后自动停用。")
         outer.addWidget(self.once_checkbox)
@@ -189,6 +125,40 @@ class ScheduleRow(QFrame):
         self.enabled_toggle.toggled.connect(self._changed)
         self.once_checkbox.toggled.connect(self._changed)
         self._apply_dim()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        enabled = self.enabled_toggle.isChecked()
+        action = self.action_combo.currentData()
+
+        grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        if enabled:
+            grad.setColorAt(0.0, QColor("#1a253b"))
+            grad.setColorAt(1.0, QColor("#151f32"))
+            border_color = QColor(148, 163, 184, 34)
+        else:
+            grad.setColorAt(0.0, QColor("#121a2a"))
+            grad.setColorAt(1.0, QColor("#101726"))
+            border_color = QColor(148, 163, 184, 18)
+
+        painter.setPen(QPen(border_color, 1.0))
+        painter.setBrush(grad)
+        painter.drawRoundedRect(rect, 11.0, 11.0)
+
+        # Left semantic accent stripe (sky-cyan for blackout, warm amber for shutdown)
+        if not enabled:
+            stripe_color = QColor("#2a3952")
+        elif action == "shutdown":
+            stripe_color = QColor("#f59e0b")
+        else:
+            stripe_color = QColor("#38bdf8")
+
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(stripe_color)
+        stripe = QRectF(rect.left() + 4.5, rect.top() + 11.0, 3.0, max(12.0, rect.height() - 22.0))
+        painter.drawRoundedRect(stripe, 1.5, 1.5)
 
     def _on_day_changed(self):
         if not any(button.isChecked() for button in self.day_buttons):
@@ -204,6 +174,10 @@ class ScheduleRow(QFrame):
         self.setProperty("dimmed", not self.enabled_toggle.isChecked())
         self.style().unpolish(self)
         self.style().polish(self)
+        for child in self.findChildren(QWidget):
+            child.style().unpolish(child)
+            child.style().polish(child)
+        self.update()
 
     def to_rule(self):
         return {
@@ -222,29 +196,46 @@ class TitleBar(QWidget):
         super().__init__()
         self.window = window
         self.setObjectName("titleBar")
-        self.setFixedHeight(49)
+        self.setFixedHeight(50)
         self._drag_origin = None
         row = QHBoxLayout(self)
-        row.setContentsMargins(18, 5, 10, 5)
-        row.setSpacing(9)
+        row.setContentsMargins(18, 6, 12, 6)
+        row.setSpacing(10)
+
+        row.addWidget(BrandMark(22), 0, Qt.AlignVCenter)
+
         title = QLabel(APP_NAME)
         title.setObjectName("appTitle")
         row.addWidget(title, 0, Qt.AlignVCenter)
+
         author = QLabel("by Lyr1x")
         author.setObjectName("appAuthor")
         row.addWidget(author, 0, Qt.AlignVCenter)
+
         row.addStretch()
-        for text, tip, callback, name in (
-            ("−", "最小化", window._minimize, "windowButton"),
-            ("□", "最大化或还原", window._toggle_maximize, "windowButton"),
-            ("×", "关闭", window.close, "closeButton"),
-        ):
-            button = QToolButton()
-            button.setText(text)
-            button.setToolTip(tip)
-            button.setObjectName(name)
-            button.clicked.connect(callback)
-            row.addWidget(button)
+
+        self.min_button = WindowControlButton("minimize")
+        self.min_button.setToolTip("最小化")
+        self.min_button.setObjectName("windowButton")
+        self.min_button.clicked.connect(window._minimize)
+        row.addWidget(self.min_button)
+
+        self.max_button = WindowControlButton("maximize")
+        self.max_button.setToolTip("最大化或还原")
+        self.max_button.setObjectName("windowButton")
+        self.max_button.clicked.connect(window._toggle_maximize)
+        row.addWidget(self.max_button)
+
+        self.close_button = WindowControlButton("close")
+        self.close_button.setToolTip("关闭")
+        self.close_button.setObjectName("closeButton")
+        self.close_button.clicked.connect(window.close)
+        row.addWidget(self.close_button)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(QPen(QColor(255, 255, 255, 16), 1.0))
+        painter.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -314,8 +305,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._show_tray_only)
 
     def _init_ui(self):
-        root = QWidget()
-        root.setObjectName("root")
+        root = AmbientRootWidget()
         outer = QVBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -324,33 +314,42 @@ class MainWindow(QMainWindow):
 
         content = QWidget()
         body = QVBoxLayout(content)
-        body.setContentsMargins(18, 13, 18, 15)
-        body.setSpacing(13)
+        body.setContentsMargins(20, 14, 20, 16)
+        body.setSpacing(14)
+
         header = QHBoxLayout()
+        header.setSpacing(10)
         sub = QLabel("按星期定时 · 关屏 · 自动关机")
         sub.setObjectName("appSub")
-        header.addWidget(sub)
+        header.addWidget(sub, 0, Qt.AlignVCenter)
         header.addStretch()
+        self.date_label = QLabel()
+        self.date_label.setObjectName("dateBadge")
+        header.addWidget(self.date_label, 0, Qt.AlignVCenter)
         self.clock_label = QLabel()
         self.clock_label.setObjectName("clock")
-        header.addWidget(self.clock_label)
+        header.addWidget(self.clock_label, 0, Qt.AlignVCenter)
         body.addLayout(header)
 
         panels = QHBoxLayout()
-        panels.setSpacing(14)
+        panels.setSpacing(16)
         panels.addWidget(self._build_schedule_panel(), 3)
         panels.addWidget(self._build_control_panel(), 2)
         body.addLayout(panels, 1)
 
         footer = QHBoxLayout()
         footer.setSpacing(9)
-        footer.addWidget(QLabel("开机自启动"))
+        auto_lbl = QLabel("开机自启动")
+        auto_lbl.setObjectName("footerLabel")
+        footer.addWidget(auto_lbl)
         self.autostart_toggle = Toggle()
         self.autostart_toggle.setAccessibleName("开机自启动")
         self.autostart_toggle.toggled.connect(self._on_autostart_toggled)
         footer.addWidget(self.autostart_toggle)
-        footer.addSpacing(14)
-        footer.addWidget(QLabel("最小化到托盘"))
+        footer.addSpacing(16)
+        tray_lbl = QLabel("最小化到托盘")
+        tray_lbl.setObjectName("footerLabel")
+        footer.addWidget(tray_lbl)
         self.tray_toggle = Toggle()
         self.tray_toggle.setAccessibleName("最小化到托盘")
         self.tray_toggle.setToolTip("开启后，最小化或关闭窗口会收起到系统托盘。")
@@ -358,67 +357,100 @@ class MainWindow(QMainWindow):
         footer.addWidget(self.tray_toggle)
         footer.addStretch()
         version = QLabel(f"v{VERSION} · Windows 10/11")
-        version.setObjectName("field")
+        version.setObjectName("versionLabel")
         footer.addWidget(version)
         body.addLayout(footer)
         outer.addWidget(content, 1)
         self.setCentralWidget(root)
 
     def _build_schedule_panel(self):
-        panel = QFrame()
-        panel.setObjectName("panel")
+        panel = GlassPanel()
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(15, 14, 15, 14)
-        layout.setSpacing(10)
+        layout.setContentsMargins(16, 15, 16, 14)
+        layout.setSpacing(11)
+
+        title_row = QHBoxLayout()
         title = QLabel("定时规则")
         title.setObjectName("cardTitle")
-        layout.addWidget(title)
+        title_row.addWidget(title)
+        title_row.addStretch()
+        self.rule_count_label = QLabel("0 条规则")
+        self.rule_count_label.setObjectName("sectionMeta")
+        title_row.addWidget(self.rule_count_label)
+        layout.addLayout(title_row)
+
         self.schedule_scroll = QScrollArea()
         self.schedule_scroll.setWidgetResizable(True)
         list_box = QWidget()
         self.schedule_layout = QVBoxLayout(list_box)
-        self.schedule_layout.setContentsMargins(2, 2, 2, 2)
-        self.schedule_layout.setSpacing(8)
+        self.schedule_layout.setContentsMargins(0, 2, 4, 2)
+        self.schedule_layout.setSpacing(9)
         self.schedule_layout.addStretch()
         self.schedule_scroll.setWidget(list_box)
         layout.addWidget(self.schedule_scroll, 1)
+
         add = QPushButton("添加规则")
+        add.setObjectName("subtleAdd")
+        add.setIcon(make_vector_icon("plus", "#7dd3fc", 14))
+        add.setIconSize(QSize(14, 14))
         add.setCursor(Qt.PointingHandCursor)
         add.clicked.connect(self._add_default_rule)
         layout.addWidget(add)
+
+        next_row = QHBoxLayout()
+        next_row.setSpacing(6)
+        self.next_dot = StatusDot("#475569")
+        next_row.addWidget(self.next_dot, 0, Qt.AlignVCenter)
         self.next_label = QLabel("暂无定时规则")
         self.next_label.setObjectName("statusOk")
-        layout.addWidget(self.next_label)
+        next_row.addWidget(self.next_label, 1)
+        layout.addLayout(next_row)
         return panel
 
     def _build_control_panel(self):
-        panel = QFrame()
-        panel.setObjectName("panel")
+        panel = GlassPanel()
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(11)
+        layout.setContentsMargins(16, 15, 16, 14)
+        layout.setSpacing(10)
+
         title = QLabel("屏幕与启动项")
         title.setObjectName("cardTitle")
         layout.addWidget(title)
+
         description = QLabel("关屏时覆盖所有显示器，电脑保持运行。\n仅鼠标右键退出关屏。")
         description.setObjectName("field")
         description.setWordWrap(True)
         layout.addWidget(description)
-        layout.addSpacing(8)
+        layout.addSpacing(4)
+
         black = QPushButton("立即关屏")
         black.setObjectName("primary")
+        black.setIcon(make_vector_icon("screen_off", "#041524", 16))
+        black.setIconSize(QSize(16, 16))
+        black.setCursor(Qt.PointingHandCursor)
         black.clicked.connect(self._show_blackout)
         layout.addWidget(black)
+
+        divider_top = QFrame()
+        divider_top.setObjectName("hairline")
+        layout.addSpacing(2)
+        layout.addWidget(divider_top)
+        layout.addSpacing(2)
+
         weather_row = QHBoxLayout()
-        self.weather_toggle = QCheckBox("关机前天气提醒")
+        self.weather_toggle = ModernCheckBox("关机前天气提醒")
         self.weather_toggle.setChecked(True)
         self.weather_toggle.setToolTip("关机前一分钟检查今明两天天气；有明显温差或雨雪时弹窗提醒。")
         self.weather_toggle.toggled.connect(self._on_weather_changed)
         weather_row.addWidget(self.weather_toggle)
         weather_row.addStretch()
         layout.addLayout(weather_row)
+
         location_row = QHBoxLayout()
-        location_row.addWidget(QLabel("位置"))
+        location_row.setSpacing(8)
+        loc_lbl = QLabel("位置")
+        loc_lbl.setObjectName("field")
+        location_row.addWidget(loc_lbl)
         self.weather_location = QLineEdit()
         self.weather_location.setPlaceholderText("城市（留空使用本机定位）")
         self.weather_location.setToolTip("留空时优先使用 Windows 本机定位，失败后使用公网 IP 定位。")
@@ -426,33 +458,61 @@ class MainWindow(QMainWindow):
         self.weather_location.textChanged.connect(self._on_weather_changed)
         location_row.addWidget(self.weather_location, 1)
         layout.addLayout(location_row)
+
         threshold_row = QHBoxLayout()
-        threshold_row.addWidget(QLabel("温差阈值"))
-        self.weather_threshold = QDoubleSpinBox()
+        threshold_row.setSpacing(8)
+        thresh_lbl = QLabel("温差阈值")
+        thresh_lbl.setObjectName("field")
+        threshold_row.addWidget(thresh_lbl)
+        self.weather_threshold = ModernDoubleSpinBox()
         self.weather_threshold.setRange(1.0, 20.0)
         self.weather_threshold.setSingleStep(0.5)
         self.weather_threshold.setDecimals(1)
         self.weather_threshold.setSuffix(" °C")
         self.weather_threshold.setValue(5.0)
+        self.weather_threshold.setFixedWidth(104)
         self.weather_threshold.setToolTip("明日与今日平均温度变化达到此数值时提醒。")
         self.weather_threshold.valueChanged.connect(self._on_weather_changed)
         threshold_row.addWidget(self.weather_threshold)
         threshold_row.addStretch()
         layout.addLayout(threshold_row)
+
         self.weather_now_button = QPushButton("立即查看天气")
+        self.weather_now_button.setIcon(make_vector_icon("weather", "#7dd3fc", 15))
+        self.weather_now_button.setIconSize(QSize(15, 15))
+        self.weather_now_button.setCursor(Qt.PointingHandCursor)
         self.weather_now_button.setToolTip("立即查询本机位置或指定城市的今明两天天气。")
         self.weather_now_button.clicked.connect(self._check_weather_now)
         layout.addWidget(self.weather_now_button)
+
         layout.addStretch()
+
+        divider_bottom = QFrame()
+        divider_bottom.setObjectName("hairline")
+        layout.addWidget(divider_bottom)
+        layout.addSpacing(2)
+
         startup = QPushButton("开机启动项管理")
+        startup.setIcon(make_vector_icon("startup", "#94b3d4", 15))
+        startup.setIconSize(QSize(15, 15))
+        startup.setCursor(Qt.PointingHandCursor)
         startup.clicked.connect(self._show_startup_manager)
         layout.addWidget(startup)
+
+        taskbar_row = QHBoxLayout()
+        taskbar_row.setSpacing(6)
+        self.taskbar_dot = StatusDot("#34d399")
+        taskbar_row.addWidget(self.taskbar_dot, 0, Qt.AlignVCenter)
         self.taskbar_status = QLabel("任务栏自动隐藏监测中")
         self.taskbar_status.setObjectName("field")
         self.taskbar_status.setWordWrap(True)
-        layout.addWidget(self.taskbar_status)
+        taskbar_row.addWidget(self.taskbar_status, 1)
+        layout.addLayout(taskbar_row)
+
         self.action_status = QLabel("")
+        self.action_status.setObjectName("statusErr")
         self.action_status.setWordWrap(True)
+        self.action_status.setVisible(False)
         layout.addWidget(self.action_status)
         return panel
 
@@ -504,10 +564,12 @@ class MainWindow(QMainWindow):
             self._restore_geometry = self.geometry()
             self._custom_maximized = True
             self.setGeometry(self.screen().availableGeometry())
+        self.title_bar.max_button.set_maximized_state(self._custom_maximized)
         for widget in (self.centralWidget(), self.title_bar):
             widget.setProperty("maximized", self._custom_maximized)
             widget.style().unpolish(widget)
             widget.style().polish(widget)
+            widget.update()
         self._update_window_shape()
 
     def showEvent(self, event):
@@ -581,6 +643,22 @@ class MainWindow(QMainWindow):
                     self.move(position)
             except (TypeError, ValueError):
                 pass
+        self._update_rule_count()
+
+    def _update_rule_count(self):
+        total = len(self.schedule_rows)
+        active = sum(1 for row in self.schedule_rows if row.enabled_toggle.isChecked())
+        if total == 0:
+            self.rule_count_label.setText("0 条规则")
+        else:
+            self.rule_count_label.setText(f"{active} / {total} 条已启用")
+
+    def _set_action_error(self, text):
+        self.action_status.setText(text)
+        self.action_status.setObjectName("statusErr")
+        self.action_status.setVisible(bool(text))
+        self.action_status.style().unpolish(self.action_status)
+        self.action_status.style().polish(self.action_status)
 
     def _add_default_rule(self):
         self._add_rule({
@@ -599,6 +677,7 @@ class MainWindow(QMainWindow):
         self.schedule_rows.append(row)
         if save:
             self._save_settings()
+        self._update_rule_count()
         self._update_next(datetime.datetime.now())
 
     def _remove_rule(self, row):
@@ -606,10 +685,12 @@ class MainWindow(QMainWindow):
         self.schedule_layout.removeWidget(row)
         row.deleteLater()
         self._save_settings()
+        self._update_rule_count()
         self._update_next(datetime.datetime.now())
 
     def _on_rule_changed(self):
         self._save_settings()
+        self._update_rule_count()
         self._update_next(datetime.datetime.now())
 
     def _on_weather_changed(self, *_):
@@ -618,6 +699,7 @@ class MainWindow(QMainWindow):
     def _on_tick(self):
         now = datetime.datetime.now()
         self.clock_label.setText(now.strftime("%H:%M:%S"))
+        self.date_label.setText(f"{now:%m月%d日} · 周{WEEKDAYS[now.weekday()]}")
         for row in tuple(self.schedule_rows):
             rule = row.to_rule()
             self._check_weather_before_shutdown(rule, now)
@@ -630,8 +712,9 @@ class MainWindow(QMainWindow):
                     row.enabled_toggle.blockSignals(False)
                     row.rule.update(row.to_rule())
                     row._apply_dim()
+                    self._update_rule_count()
                     if not self._save_settings():
-                        self.action_status.setText("仅执行一次规则保存失败，本次未执行，请检查设置目录。")
+                        self._set_action_error("仅执行一次规则保存失败，本次未执行，请检查设置目录。")
                         continue
                 self._run_rule(rule)
         self._update_next(now)
@@ -699,10 +782,7 @@ class MainWindow(QMainWindow):
             self._weather_alerts.remove(message)
 
     def _weather_failed(self, worker, error):
-        self.action_status.setText(f"天气提醒检查失败：{error}")
-        self.action_status.setObjectName("statusErr")
-        self.action_status.style().unpolish(self.action_status)
-        self.action_status.style().polish(self.action_status)
+        self._set_action_error(f"天气提醒检查失败：{error}")
 
     def _update_next(self, now):
         upcoming = []
@@ -715,8 +795,14 @@ class MainWindow(QMainWindow):
             due, action = min(upcoming)
             self.next_label.setText(
                 f"下次：{due:%m月%d日 %H:%M} · {ACTION_LABELS[action]}")
+            self.next_label.setObjectName("statusOk")
+            self.next_dot.set_color("#f59e0b" if action == "shutdown" else "#38bdf8")
         else:
             self.next_label.setText("暂无启用的定时规则")
+            self.next_label.setObjectName("statusMuted")
+            self.next_dot.set_color("#475569")
+        self.next_label.style().unpolish(self.next_label)
+        self.next_label.style().polish(self.next_label)
 
     def _run_rule(self, rule):
         try:
@@ -726,10 +812,7 @@ class MainWindow(QMainWindow):
                 shutdown()
                 self._notify("已发出定时关机请求")
         except Exception as exc:
-            self.action_status.setText(f"定时任务失败：{exc}")
-            self.action_status.setObjectName("statusErr")
-            self.action_status.style().unpolish(self.action_status)
-            self.action_status.style().polish(self.action_status)
+            self._set_action_error(f"定时任务失败：{exc}")
             self._notify(self.action_status.text())
 
     def _show_blackout(self):
@@ -747,8 +830,10 @@ class MainWindow(QMainWindow):
             changed = self.taskbar_guard.enforce()
             self.taskbar_status.setText(
                 "已关闭任务栏自动隐藏" if changed else "任务栏自动隐藏：关闭")
+            self.taskbar_dot.set_color("#34d399")
         except OSError as exc:
             self.taskbar_status.setText(f"任务栏设置检查失败：{exc}")
+            self.taskbar_dot.set_color("#fb7185")
 
     def _notify(self, text):
         if self.tray is not None and self.tray.isVisible():

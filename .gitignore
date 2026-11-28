@@ -4,5 +4,6 @@ __pycache__/
 .idea/
 build/
 dist/
+release/
 ui_preview.*
 BigScreenTerminal-1.*.spec

@@ -17,12 +17,18 @@ echo [3/4] Building folder app (onedir)...
 %PY% -m PyInstaller --noconfirm --clean BigScreenTerminal.spec
 if errorlevel 1 (echo [FAIL] PyInstaller build failed & exit /b 1)
 
-echo [4/4] Testing packaged executable...
+echo [4/5] Testing packaged executable...
 %PY% verify_build.py dist\BigScreenTerminal\BigScreenTerminal.exe
 if errorlevel 1 (echo [FAIL] Packaged executable self-test failed & exit /b 1)
 
+echo [5/5] Creating installer and portable ZIP...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File package_release.ps1
+if errorlevel 1 (echo [FAIL] Release packaging failed & exit /b 1)
+
 echo.
-echo Done. Output: dist\BigScreenTerminal\BigScreenTerminal.exe
+echo Done.
+echo Portable: release\BigScreenTerminal-v2.1.1-portable.zip
+echo Installer: release\BigScreenTerminal-v2.1.1-Setup.exe
 echo.
 echo Note: onedir build has NO runtime self-extraction, so it is far less
 echo likely to be flagged by antivirus than single-file builds.

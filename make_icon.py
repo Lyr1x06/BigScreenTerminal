@@ -8,39 +8,75 @@ import os
 import struct
 import tempfile
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import (QBrush, QColor, QLinearGradient, QPainter,
-                           QPainterPath, QPen, QPixmap)
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import (
+    QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import QApplication
 
 
 def render_icon_pixmap(size=256):
-    """绘制应用图标：圆角渐变底 + 白色电源符号。"""
+    """绘制应用图标：深曜玻璃圆角底 + 冰蓝发光电源符号。"""
     app = QApplication.instance() or QApplication([])
     pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
 
-    radius = size * 0.22
+    s = float(size)
+    margin = s * 0.03
+    rect = QRectF(margin, margin, s - margin * 2, s - margin * 2)
+    radius = s * 0.24
     path = QPainterPath()
-    path.addRoundedRect(QRectF(0, 0, size, size), radius, radius)
+    path.addRoundedRect(rect, radius, radius)
 
-    grad = QLinearGradient(0, 0, size, size)
-    grad.setColorAt(0.0, QColor("#62d6ff"))
-    grad.setColorAt(0.55, QColor("#3695e5"))
-    grad.setColorAt(1.0, QColor("#165fb9"))
+    # Obsidian-sapphire metallic surface
+    grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
+    grad.setColorAt(0.0, QColor("#17253d"))
+    grad.setColorAt(0.5, QColor("#0d1524"))
+    grad.setColorAt(1.0, QColor("#080d17"))
     p.fillPath(path, QBrush(grad))
 
-    pen = QPen(QColor("#ffffff"), max(2.0, size * 0.075))
+    # Subtle ambient cyan glow behind symbol
+    p.save()
+    p.setClipPath(path)
+    glow = QRadialGradient(QPointF(s * 0.5, s * 0.44), s * 0.46)
+    glow.setColorAt(0.0, QColor(56, 189, 248, 95))
+    glow.setColorAt(0.55, QColor(14, 165, 233, 35))
+    glow.setColorAt(1.0, QColor(0, 0, 0, 0))
+    p.fillRect(rect, glow)
+
+    # Subtle upper glass specular sheen
+    sheen = QLinearGradient(0, rect.top(), 0, rect.top() + rect.height() * 0.42)
+    sheen.setColorAt(0.0, QColor(255, 255, 255, 34))
+    sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
+    p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), rect.height() * 0.42), sheen)
+    p.restore()
+
+    # Crisp glass rim highlight
+    rim_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
+    rim_grad.setColorAt(0.0, QColor(125, 211, 252, 160))
+    rim_grad.setColorAt(0.5, QColor(255, 255, 255, 45))
+    rim_grad.setColorAt(1.0, QColor(56, 189, 248, 90))
+    p.setPen(QPen(QBrush(rim_grad), max(1.0, s * 0.025)))
+    p.setBrush(Qt.NoBrush)
+    p.drawRoundedRect(rect, radius, radius)
+
+    # Luminous sky-cyan power symbol
+    sym_grad = QLinearGradient(s * 0.25, s * 0.2, s * 0.75, s * 0.8)
+    sym_grad.setColorAt(0.0, QColor("#e0f2fe"))
+    sym_grad.setColorAt(0.45, QColor("#56ccf2"))
+    sym_grad.setColorAt(1.0, QColor("#0ea5e9"))
+    pen = QPen(QBrush(sym_grad), max(2.0, s * 0.078))
     pen.setCapStyle(Qt.RoundCap)
     p.setPen(pen)
-    p.setBrush(Qt.NoBrush)
 
-    cx = cy = size * 0.5
-    rad = size * 0.24
-    p.drawArc(QRectF(cx - rad, cy - rad, rad * 2, rad * 2), 225 * 16, 270 * 16)
-    p.drawLine(int(cx), int(cy - rad * 1.15), int(cx), int(cy + rad * 0.22))
+    cx = cy = s * 0.5
+    rad = s * 0.24
+    # Gap centered symmetrically at top (90 deg): 132 deg -> +276 deg = 48 deg
+    p.drawArc(QRectF(cx - rad, cy - rad + s * 0.02, rad * 2, rad * 2), 132 * 16, 276 * 16)
+    p.drawLine(QPointF(cx, cy - rad * 1.12), QPointF(cx, cy + rad * 0.06))
     p.end()
     return pm
 
