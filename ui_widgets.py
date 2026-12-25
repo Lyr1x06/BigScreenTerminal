@@ -5,15 +5,15 @@ import math
 import os
 
 from PySide6.QtCore import (
-    QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation,
+    QEasingCurve, QPointF, QRectF, QSize, Qt, QTime, QTimer, QVariantAnimation,
 )
 from PySide6.QtGui import (
     QBrush, QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen,
     QPixmap, QRadialGradient,
 )
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QStyle, QStyleOption,
-    QToolButton, QWidget,
+    QAbstractSpinBox, QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QStyle,
+    QStyleOption, QTimeEdit, QToolButton, QWidget,
 )
 
 
@@ -869,6 +869,164 @@ class ModernComboBox(QComboBox):
         painter.drawPath(path)
 
 
+class ModernTimeEdit(QTimeEdit):
+    """Bulletproof HH:mm keyboard & touch time editor immune to IME/section-cursor traps."""
+
+    _FULLWIDTH_MAP = str.maketrans("０１２３４５６７８９：．", "0123456789:.")
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setDisplayFormat("HH:mm")
+        self.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.setWrapping(True)
+        self.setAlignment(Qt.AlignCenter)
+        self.setAttribute(Qt.WA_InputMethodEnabled, False)
+        self.setInputMethodHints(Qt.ImhDigitsOnly | Qt.ImhPreferNumbers)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self._active_section = QTimeEdit.Section.HourSection
+        self._pending_digit = None
+        line_edit = self.lineEdit()
+        if line_edit is not None:
+            line_edit.setAttribute(Qt.WA_InputMethodEnabled, False)
+            line_edit.setInputMethodHints(Qt.ImhDigitsOnly | Qt.ImhPreferNumbers)
+            line_edit.setReadOnly(False)
+
+    def _select_section(self, section):
+        self._active_section = section
+        self.setCurrentSection(section)
+        self.setSelectedSection(section)
+
+    def _reselect_active(self):
+        if self.hasFocus():
+            self._select_section(self._active_section)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._pending_digit = None
+        self._select_section(self._active_section)
+        QTimer.singleShot(0, self, self._reselect_active)
+
+    def focusOutEvent(self, event):
+        self._pending_digit = None
+        super().focusOutEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setFocus(Qt.MouseFocusReason)
+            section = (QTimeEdit.Section.HourSection
+                       if event.position().x() < self.width() * 0.5
+                       else QTimeEdit.Section.MinuteSection)
+            self._pending_digit = None
+            self._select_section(section)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def _step_active(self, delta):
+        t = self.time()
+        h, m = t.hour(), t.minute()
+        if self._active_section == QTimeEdit.Section.HourSection:
+            h = (h + delta) % 24
+        else:
+            m = (m + delta) % 60
+        self.setTime(QTime(h, m))
+        self._pending_digit = None
+        self._select_section(self._active_section)
+
+    def wheelEvent(self, event):
+        delta = 1 if event.angleDelta().y() > 0 else -1
+        if event.angleDelta().y() != 0:
+            self._step_active(delta)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        raw_text = (event.text() or "").translate(self._FULLWIDTH_MAP)
+
+        if key in (Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
+            self._pending_digit = None
+            super().keyPressEvent(event)
+            return
+
+        if key == Qt.Key_Left:
+            self._pending_digit = None
+            self._select_section(QTimeEdit.Section.HourSection)
+            event.accept()
+            return
+
+        if key in (Qt.Key_Right, Qt.Key_Colon, Qt.Key_Period) or raw_text in (":", "."):
+            self._pending_digit = None
+            self._select_section(QTimeEdit.Section.MinuteSection)
+            event.accept()
+            return
+
+        if key == Qt.Key_Up:
+            self._step_active(1)
+            event.accept()
+            return
+
+        if key == Qt.Key_Down:
+            self._step_active(-1)
+            event.accept()
+            return
+
+        if key in (Qt.Key_Backspace, Qt.Key_Delete):
+            t = self.time()
+            h, m = t.hour(), t.minute()
+            if self._active_section == QTimeEdit.Section.MinuteSection:
+                if self._pending_digit is None and m == 0 and key == Qt.Key_Backspace:
+                    self._select_section(QTimeEdit.Section.HourSection)
+                else:
+                    self._pending_digit = None
+                    self.setTime(QTime(h, 0))
+                    self._select_section(QTimeEdit.Section.MinuteSection)
+            else:
+                self._pending_digit = None
+                self.setTime(QTime(0, m))
+                self._select_section(QTimeEdit.Section.HourSection)
+            event.accept()
+            return
+
+        if len(raw_text) == 1 and "0" <= raw_text <= "9":
+            digit = int(raw_text)
+            t = self.time()
+            h, m = t.hour(), t.minute()
+            if self._active_section == QTimeEdit.Section.HourSection:
+                if self._pending_digit is None:
+                    self.setTime(QTime(digit, m))
+                    if digit >= 3:
+                        self._pending_digit = None
+                        self._select_section(QTimeEdit.Section.MinuteSection)
+                    else:
+                        self._pending_digit = raw_text
+                        self._select_section(QTimeEdit.Section.HourSection)
+                else:
+                    combined = int(self._pending_digit) * 10 + digit
+                    new_h = combined if combined <= 23 else digit
+                    self.setTime(QTime(new_h, m))
+                    self._pending_digit = None
+                    self._select_section(QTimeEdit.Section.MinuteSection)
+            else:
+                if self._pending_digit is None:
+                    self.setTime(QTime(h, digit))
+                    if digit >= 6:
+                        self._pending_digit = None
+                    else:
+                        self._pending_digit = raw_text
+                    self._select_section(QTimeEdit.Section.MinuteSection)
+                else:
+                    combined = int(self._pending_digit) * 10 + digit
+                    self.setTime(QTime(h, min(59, combined)))
+                    self._pending_digit = None
+                    self._select_section(QTimeEdit.Section.MinuteSection)
+            event.accept()
+            return
+
+        super().keyPressEvent(event)
+
+
 class ModernDoubleSpinBox(QDoubleSpinBox):
     """QDoubleSpinBox with sleek vector up/down steppers instead of raw native arrows."""
 
@@ -1144,6 +1302,71 @@ def make_vector_icon(name, color="#e2ecf8", size=16):
         painter.setBrush(QColor(color))
         painter.setPen(Qt.NoPen)
         painter.drawEllipse(QPointF(s * 0.5, s * 0.39), 1.4, 1.4)
+    elif name == "pen":
+        path = QPainterPath()
+        path.moveTo(s * 0.18, s * 0.82)
+        path.lineTo(s * 0.28, s * 0.58)
+        path.lineTo(s * 0.72, s * 0.14)
+        path.lineTo(s * 0.86, s * 0.28)
+        path.lineTo(s * 0.42, s * 0.72)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.drawLine(QPointF(s * 0.61, s * 0.25), QPointF(s * 0.75, s * 0.39))
+    elif name == "highlighter":
+        path = QPainterPath()
+        path.moveTo(s * 0.22, s * 0.78)
+        path.lineTo(s * 0.36, s * 0.74)
+        path.lineTo(s * 0.80, s * 0.30)
+        path.lineTo(s * 0.66, s * 0.16)
+        path.lineTo(s * 0.22, s * 0.60)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.drawLine(QPointF(s * 0.18, s * 0.86), QPointF(s * 0.78, s * 0.86))
+    elif name == "eraser":
+        path = QPainterPath()
+        path.moveTo(s * 0.22, s * 0.64)
+        path.lineTo(s * 0.56, s * 0.24)
+        path.lineTo(s * 0.84, s * 0.48)
+        path.lineTo(s * 0.54, s * 0.82)
+        path.lineTo(s * 0.32, s * 0.82)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.drawLine(QPointF(s * 0.42, s * 0.42), QPointF(s * 0.68, s * 0.64))
+        painter.drawLine(QPointF(s * 0.24, s * 0.82), QPointF(s * 0.82, s * 0.82))
+    elif name == "cursor":
+        path = QPainterPath()
+        path.moveTo(s * 0.24, s * 0.16)
+        path.lineTo(s * 0.24, s * 0.78)
+        path.lineTo(s * 0.44, s * 0.61)
+        path.lineTo(s * 0.60, s * 0.85)
+        path.lineTo(s * 0.70, s * 0.80)
+        path.lineTo(s * 0.54, s * 0.56)
+        path.lineTo(s * 0.78, s * 0.54)
+        path.closeSubpath()
+        painter.drawPath(path)
+    elif name == "undo":
+        painter.drawArc(QRectF(s * 0.24, s * 0.32, s * 0.56, s * 0.48), -90 * 16, 200 * 16)
+        painter.drawLine(QPointF(s * 0.24, s * 0.44), QPointF(s * 0.46, s * 0.44))
+        painter.drawLine(QPointF(s * 0.24, s * 0.44), QPointF(s * 0.38, s * 0.28))
+        painter.drawLine(QPointF(s * 0.24, s * 0.44), QPointF(s * 0.38, s * 0.58))
+    elif name == "trash":
+        painter.drawLine(QPointF(s * 0.20, s * 0.30), QPointF(s * 0.80, s * 0.30))
+        painter.drawLine(QPointF(s * 0.38, s * 0.20), QPointF(s * 0.62, s * 0.20))
+        painter.drawRoundedRect(QRectF(s * 0.28, s * 0.30, s * 0.44, s * 0.52), 1.5, 1.5)
+        painter.drawLine(QPointF(s * 0.43, s * 0.44), QPointF(s * 0.43, s * 0.68))
+        painter.drawLine(QPointF(s * 0.57, s * 0.44), QPointF(s * 0.57, s * 0.68))
+    elif name == "collapse":
+        painter.drawLine(QPointF(s * 0.28, s * 0.50), QPointF(s * 0.72, s * 0.50))
+        painter.drawLine(QPointF(s * 0.56, s * 0.32), QPointF(s * 0.72, s * 0.50))
+        painter.drawLine(QPointF(s * 0.56, s * 0.68), QPointF(s * 0.72, s * 0.50))
+    elif name == "lock":
+        painter.drawRoundedRect(QRectF(s * 0.24, s * 0.46, s * 0.52, s * 0.38), 2.0, 2.0)
+        painter.drawArc(QRectF(s * 0.34, s * 0.18, s * 0.32, s * 0.38), 0, 180 * 16)
+    elif name == "keyboard":
+        painter.drawRoundedRect(QRectF(s * 0.14, s * 0.26, s * 0.72, s * 0.48), 2.0, 2.0)
+        for x in (0.30, 0.44, 0.58, 0.70):
+            painter.drawPoint(QPointF(s * x, s * 0.42))
+        painter.drawLine(QPointF(s * 0.32, s * 0.58), QPointF(s * 0.68, s * 0.58))
 
     painter.end()
     return QIcon(pm)

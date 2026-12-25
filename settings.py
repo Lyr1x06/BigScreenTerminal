@@ -3,7 +3,6 @@
 
 import json
 import os
-import sys
 
 from schedule import migrate_alarms, normalize_rule
 
@@ -16,6 +15,12 @@ DEFAULTS = {
     "weather_enabled": True,
     "weather_location": "",
     "weather_temperature_threshold": 5.0,
+    "ime_lock_enabled": False,
+    "ime_profile_id": "",
+    "ime_profile_name": "",
+    "pen_dock_enabled": False,
+    "pen_dock_pos": None,
+    "touch_freeze_hotkey_enabled": True,
 }
 
 
@@ -39,8 +44,12 @@ class Settings:
             return
         if not isinstance(loaded, dict):
             return
-        for key in ("autostart", "minimize_to_tray", "geometry", "weather_enabled",
-                    "weather_location", "weather_temperature_threshold"):
+        for key in (
+            "autostart", "minimize_to_tray", "geometry", "weather_enabled",
+            "weather_location", "weather_temperature_threshold",
+            "ime_lock_enabled", "ime_profile_id", "ime_profile_name",
+            "pen_dock_enabled", "pen_dock_pos", "touch_freeze_hotkey_enabled",
+        ):
             if key in loaded:
                 self.data[key] = loaded[key]
         source = loaded.get("schedule")

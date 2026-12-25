@@ -3,7 +3,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$version = "2.1.1"
+$version = "3.0.0"
 $dist = Join-Path $Root "dist\BigScreenTerminal"
 $release = Join-Path $Root "release"
 $staging = Join-Path $Root "build\release-staging"

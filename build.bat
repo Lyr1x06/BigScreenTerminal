@@ -27,8 +27,8 @@ if errorlevel 1 (echo [FAIL] Release packaging failed & exit /b 1)
 
 echo.
 echo Done.
-echo Portable: release\BigScreenTerminal-v2.1.1-portable.zip
-echo Installer: release\BigScreenTerminal-v2.1.1-Setup.exe
+echo Portable: release\BigScreenTerminal-v3.0.0-portable.zip
+echo Installer: release\BigScreenTerminal-v3.0.0-Setup.exe
 echo.
 echo Note: onedir build has NO runtime self-extraction, so it is far less
 echo likely to be flagged by antivirus than single-file builds.

@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $installRoot = Join-Path $env:LOCALAPPDATA "BigScreenTerminal"
 $tempRoot = Join-Path $env:TEMP ("BigScreenTerminal-install-" + [guid]::NewGuid().ToString("N"))
@@ -26,7 +26,7 @@ try {
     $shortcut.IconLocation = (Join-Path $installRoot "BigScreenTerminal.exe")
     $shortcut.Save()
 
-    Write-Host "BigScreenTerminal v2.1.1 已安装到 $installRoot"
+    Write-Host "BigScreenTerminal v3.0.0 已安装到 $installRoot"
 }
 finally {
     if (Test-Path $tempRoot) {
